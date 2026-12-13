@@ -210,10 +210,14 @@ class RunPodConfig:
     data_center_id: str | None = None
     gpu_type_id: str | None = None
     terminate_after: str | None = None
+    # Astrid machine tag {job_id, max_lifetime_s}; see machine_tag.py.
+    machine_tag: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         from .deadline import validate_terminate_after
+        from .machine_tag import normalize_machine_tag
         self.terminate_after = validate_terminate_after(self.terminate_after)
+        self.machine_tag = normalize_machine_tag(self.machine_tag)
         for name in ("network_volume_id", "data_center_id", "gpu_type_id"):
             value = getattr(self, name)
             if value is not None and (not isinstance(value, str) or not value.strip() or value != value.strip()):

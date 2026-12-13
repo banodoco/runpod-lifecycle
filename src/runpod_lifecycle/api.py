@@ -249,8 +249,14 @@ def create_pod(
     https_token: str | None = None,
     engine_startup: dict[str, Any] | None = None,
     terminate_after: str | None = None,
+    machine_tag: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Create a RunPod pod and return provision metadata immediately.
+
+    ``machine_tag`` (``{"job_id", "max_lifetime_s"}``) marks the pod as
+    Astrid's so ``machine_tag.list_tagged_pods`` can find it without the
+    client. On GPU creation without an explicit ``terminate_after`` it also
+    sets RunPod's provider-side deadline to now plus the lifetime.
 
     engine_startup is the trusted ``astrid.engine-startup.v1`` selection
     (see ``engine_startup``). It is validated, and must be paired with the
@@ -258,9 +264,17 @@ def create_pod(
     the agent's.
     """
     from .deadline import validate_terminate_after
+    from .machine_tag import MACHINE_TAG_ENV, encode_machine_tag, normalize_machine_tag
+    machine_tag = normalize_machine_tag(machine_tag)
+    if machine_tag is not None and terminate_after is None and compute_type == "GPU":
+        from datetime import datetime, timedelta, timezone
+        deadline = datetime.now(timezone.utc) + timedelta(seconds=machine_tag["max_lifetime_s"])
+        terminate_after = deadline.isoformat().replace("+00:00", "Z")
     terminate_after = validate_terminate_after(terminate_after)
     if terminate_after is not None and compute_type != "GPU":
         raise ValueError("terminate_after is supported only for GPU creation")
+    if machine_tag is not None and MACHINE_TAG_ENV in (env_vars or {}):
+        raise ValueError(f"{MACHINE_TAG_ENV} is set by machine_tag, not env_vars")
     from .preflight import preflight_transport
     preflight_transport(transport)
     boot = None
@@ -290,6 +304,8 @@ def create_pod(
             raise ValueError("HTTPS requires an explicit image without a template override")
         ports = boot["ports"]
     pod_env = dict(env_vars or {})
+    if machine_tag is not None:
+        pod_env[MACHINE_TAG_ENV] = encode_machine_tag(machine_tag)
     if boot:
         pod_env.update(boot["env"])
     if engine_startup is not None:
@@ -512,6 +528,7 @@ def create_pod_with_fallbacks(
     max_full_passes: int = 5,
     retry_sleep_seconds: float = 60.0,
     on_attempt: Callable[[dict[str, Any]], None] | None = None,
+    machine_tag: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Create a pod, iterating (gpu_type, volume) combinations on capacity errors.
 
@@ -599,6 +616,7 @@ def create_pod_with_fallbacks(
                         template_id=template_id,
                         ports=ports,
                         allowed_cuda_versions=normalized_cuda_versions,
+                        **({"machine_tag": machine_tag} if machine_tag is not None else {}),
                     )
                 except Exception as exc:
                     if _is_capacity_error(exc):

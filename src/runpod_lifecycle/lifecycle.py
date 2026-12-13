@@ -190,6 +190,7 @@ async def _try_launch_one_gpu(
                     allowed_cuda_versions=config.allowed_cuda_versions or None,
                     **({"min_cuda_version": config.min_cuda_version} if config.min_cuda_version else {}),
                     **({"terminate_after": config.terminate_after} if config.terminate_after is not None else {}),
+                    **({"machine_tag": config.machine_tag} if config.machine_tag is not None else {}),
                 )
             except Exception as exc:
                 # Only a definite capacity rejection permits another create.
